@@ -1,0 +1,56 @@
+[package]
+name = "snow-scanner-server-laravel"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+description = "snow scanner HTTP API, on Laravel for Rust"
+publish = false
+
+# Laravel for Rust expects the library to be named `app`.
+[lib]
+name = "app"
+
+[[bin]]
+name = "snow-scanner-laravel"
+path = "src/main.rs"
+
+# Same lint levels as tab-atelier's crate, scoped here rather than
+# workspace-wide: the Rocket server and the worker predate them, so applying
+# them at the root today would bury the signal. Worth hoisting to
+# `[workspace.lints]` once those two are clean.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+nursery = { level = "deny", priority = -1 }
+# No panics in production: neither `.unwrap()` nor `.expect()`. A request that
+# reaches one of those answers 500 or logs and degrades — it does not take the
+# process down. A failed unwrap is how a *test* reports the unexpected, so tests
+# opt back in from the crate root.
+unwrap_used = "deny"
+expect_used = "deny"
+
+[dependencies]
+laravel-rust = { version = "0.2", features = ["database-mysql"] }
+snow-scanner-worker = { path = "../src/worker" }
+
+mimalloc = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "sync", "time"] }
+uuid = { version = "1", features = ["v7"] }
+cidr = "0.3"
+log = "0.4"
+axum = { version = "0.8", features = ["ws"] }
+dns-ptr-resolver = { git = "https://github.com/wdes/dns-ptr-resolver.git" }
+hickory-resolver = { version = "0.24.1", default-features = false, features = ["tokio-runtime", "dns-over-h3", "dns-over-https", "dns-over-quic"] }
+
+# Line tables keep panic and backtrace locations while making builds faster and
+# binaries smaller.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

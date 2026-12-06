@@ -32,8 +32,15 @@ path = "src/main.rs"
 [workspace]
 
 members = [
-    "src/worker"
+    "src/worker",
+    # The same API on Laravel for Rust. `default-members` keeps `cargo build` at
+    # the root building the Rocket server and nothing else: the Laravel crate
+    # needs a newer toolchain (1.99) and its own libmariadb headers, so building
+    # it should be a deliberate `cargo build -p snow-scanner-server-laravel`.
+    "server-laravel",
 ]
+
+default-members = ["."]
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 

@@ -1,0 +1,20 @@
+<html>
+    <head>
+        <title>Wdes - snow scanner</title>
+    </head>
+    <body>
+        <form action="/register" method="POST">
+            <p><input type="email" name="email" placeholder="Your email" /></p>
+            <p><button>Get an API key</button></p>
+        </form>
+        <form action="/report" method="POST">
+            <p><input type="ip" name="ip" placeholder="An IPv4 or IPv6" /></p>
+            <p><button>Report this IP</button></p>
+        </form>
+        <form action="/scan" method="POST">
+            <p><input type="text" name="username" placeholder="Your username for logging purposes" /></p>
+            <p><textarea name="ips"></textarea></p>
+            <p><button>Scan</button></p>
+        </form>
+    </body>
+</html>
