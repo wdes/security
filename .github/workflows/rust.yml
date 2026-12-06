@@ -1,0 +1,149 @@
+name: Rust
+
+# The Rust crate lives in snow-scanner/, so every job runs from there and only a
+# change under it (or this file) triggers a run.
+on:
+    push:
+        branches: [main]
+        paths:
+            - "snow-scanner/**"
+            - ".github/workflows/rust.yml"
+    pull_request:
+        paths:
+            - "snow-scanner/**"
+            - ".github/workflows/rust.yml"
+    workflow_dispatch:
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    # A branch can cancel its own in-flight run. `main` cannot: whatever lands
+    # there should be measured to the end.
+    cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+    contents: read
+
+env:
+    CARGO_TERM_COLOR: always
+    # Pinned, not "stable": rustfmt and clippy findings move between releases,
+    # and the crate's rust-version is explicit.
+    RUST_VERSION: "1.99.1"
+    # Warnings are errors in both jobs, so CI fails on what `cargo clippy --
+    # -D warnings` fails on locally.
+    RUSTFLAGS: "-D warnings"
+
+defaults:
+    run:
+        working-directory: snow-scanner
+
+jobs:
+    lint:
+        name: Format and lint
+        runs-on: ubuntu-24.04
+        steps:
+            - name: Check out
+              uses: actions/checkout@v7
+
+            - name: Install the toolchain
+              run: |
+                  rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt,clippy
+                  rustup default "$RUST_VERSION"
+
+            # MySQL headers, because the crate links libmariadb even to typecheck.
+            - name: Install build dependencies
+              run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libmariadb-dev pkg-config
+
+            - name: Cache the registry and target directory
+              uses: actions/cache@v4
+              with:
+                  path: |
+                      ~/.cargo/registry
+                      ~/.cargo/git
+                      snow-scanner/target
+                  key: ${{ runner.os }}-cargo-lint-${{ env.RUST_VERSION }}-${{ hashFiles('snow-scanner/Cargo.lock') }}
+                  restore-keys: ${{ runner.os }}-cargo-lint-${{ env.RUST_VERSION }}-
+
+            # The Rocket server and the worker predate the lint levels, so only
+            # the Laravel crate is held to them.
+            - name: Format
+              run: cargo fmt -p snow-scanner-server-laravel -- --check
+
+            - name: Clippy
+              run: cargo clippy -p snow-scanner-server-laravel --all-targets --locked -- -D warnings
+
+    test:
+        name: Test
+        runs-on: ubuntu-24.04
+        services:
+            mysql:
+                image: mysql:8.4
+                env:
+                    MYSQL_DATABASE: snow_scanner_test
+                    MYSQL_USER: snow_scanner
+                    MYSQL_PASSWORD: snow_scanner
+                    MYSQL_ROOT_PASSWORD: root
+                ports:
+                    - 3306:3306
+                options: >-
+                    --health-cmd="mysqladmin ping --silent"
+                    --health-interval=5s
+                    --health-timeout=5s
+                    --health-retries=20
+        env:
+            DATABASE_URL: mysql://snow_scanner:snow_scanner@127.0.0.1:3306/snow_scanner_test
+            DB_CONNECTION: mysql
+        steps:
+            - name: Check out
+              uses: actions/checkout@v7
+
+            - name: Install the toolchain
+              run: |
+                  rustup toolchain install "$RUST_VERSION" --profile minimal
+                  rustup default "$RUST_VERSION"
+
+            - name: Install build dependencies
+              run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libmariadb-dev pkg-config
+
+            - name: Cache the registry and target directory
+              uses: actions/cache@v4
+              with:
+                  path: |
+                      ~/.cargo/registry
+                      ~/.cargo/git
+                      snow-scanner/target
+                  key: ${{ runner.os }}-cargo-test-${{ env.RUST_VERSION }}-${{ hashFiles('snow-scanner/Cargo.lock') }}
+                  restore-keys: ${{ runner.os }}-cargo-test-${{ env.RUST_VERSION }}-
+
+            - name: Test
+              run: cargo test -p snow-scanner-server-laravel --locked
+
+    build:
+        name: Build
+        runs-on: ubuntu-24.04
+        steps:
+            - name: Check out
+              uses: actions/checkout@v7
+
+            - name: Install the toolchain
+              run: |
+                  rustup toolchain install "$RUST_VERSION" --profile minimal
+                  rustup default "$RUST_VERSION"
+
+            - name: Install build dependencies
+              run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libmariadb-dev pkg-config
+
+            - name: Cache the registry and target directory
+              uses: actions/cache@v4
+              with:
+                  path: |
+                      ~/.cargo/registry
+                      ~/.cargo/git
+                      snow-scanner/target
+                  key: ${{ runner.os }}-cargo-build-${{ env.RUST_VERSION }}-${{ hashFiles('snow-scanner/Cargo.lock') }}
+                  restore-keys: ${{ runner.os }}-cargo-build-${{ env.RUST_VERSION }}-
+
+            # `--locked` because snow-scanner/Cargo.lock is committed: a
+            # dependency that cannot resolve against it should fail here, not at
+            # deploy time.
+            - name: Build
+              run: cargo build -p snow-scanner-server-laravel --release --locked
