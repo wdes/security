@@ -1,6 +1,10 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::prelude::*;
 
+// Migrations compile into the binary, so the deployed server cannot drift from
+// the schema it expects.
+laravel::db::migrations!(fn migrations = "database/migrations");
+
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
         // The original Rocket routes sat at the root. `.routes()` mounts at the
@@ -11,4 +15,5 @@ pub fn configure() -> ApplicationBuilder {
         .with_routing(|routing, _| {
             routing.routes(crate::routes::scanner::routes);
         })
+        .with_migrations(migrations())
 }
