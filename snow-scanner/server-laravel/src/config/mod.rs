@@ -1,2 +1,2 @@
-mod database;
 pub mod app;
+mod database;
