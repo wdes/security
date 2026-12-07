@@ -1,3 +1,4 @@
+use laravel::config::Section;
 use laravel::http::IntoResponse;
 use laravel::prelude::*;
 
@@ -11,7 +12,7 @@ use crate::services::secure_path;
 /// # Errors
 ///
 /// When the configured path cannot be resolved or read.
-pub async fn show(params: Params<(String, String)>, config: Inject<AppConfig>) -> laravel::Result<impl IntoResponse> {
+pub async fn show(params: Params<(String, String)>, config: Section<AppConfig>) -> laravel::Result<impl IntoResponse> {
     let (vendor, collection) = params.0;
 
     let Some(path) = secure_path::resolve(&config.static_data_dir, &["collections", &vendor, &collection]) else {

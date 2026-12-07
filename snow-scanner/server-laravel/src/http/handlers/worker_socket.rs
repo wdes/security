@@ -3,8 +3,8 @@ use laravel::prelude::*;
 
 use laravel::axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 
-use snow_scanner_worker::detection::ScannerNode;
 use snow_scanner_worker::modules::WorkerMessages;
+use snow_scanner_worker::scanners::ScannerNode;
 
 use crate::models::ScannerRow;
 use crate::services::worker_bus::WorkerBus;
@@ -119,7 +119,7 @@ async fn send_work(socket: &mut WebSocket) {
 
 /// The `ScannerFoundResponse` half of the old `event_bus.rs`.
 async fn record_found(name: &str, address: std::net::IpAddr) {
-    let Ok(scanner) = ScannerNode::try_from(name) else {
+    let Ok(scanner): Result<ScannerNode, String> = name.try_into() else {
         log::error!("a worker reported a scanner we do not know");
 
         return;

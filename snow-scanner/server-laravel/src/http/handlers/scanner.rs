@@ -2,8 +2,7 @@ use laravel::axum::http::header;
 use laravel::config::Section;
 use laravel::prelude::*;
 
-use snow_scanner_worker::detection::ScannerNode;
-use snow_scanner_worker::scanners::ScannerMethods;
+use snow_scanner_worker::scanners::{ScannerMethods, ScannerNode};
 
 use crate::config::app::AppConfig;
 use crate::models::ScannerRow;
@@ -20,7 +19,7 @@ use crate::services::secure_path;
 pub async fn show(scanner: Params<String>, config: Section<AppConfig>) -> laravel::Result<Response> {
     let name = scanner.0;
 
-    let Ok(scanner) = ScannerNode::try_from(name.as_str()) else {
+    let Ok(scanner): Result<ScannerNode, String> = name.as_str().try_into() else {
         return Ok(not_found(format!("Unknown scanner {name}")));
     };
 

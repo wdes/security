@@ -5277,6 +5277,7 @@ dependencies = [
  "snow-scanner-worker",
  "tokio",
  "uuid",
+ "weighted-rs",
 ]
 
 [[package]]

@@ -42,15 +42,8 @@ serde_json = "1"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "sync", "time"] }
 uuid = { version = "1", features = ["v7"] }
 cidr = "0.3"
+weighted-rs.workspace = true
 log = "0.4"
 axum = { version = "0.8", features = ["ws"] }
 dns-ptr-resolver = { git = "https://github.com/wdes/dns-ptr-resolver.git" }
 hickory-resolver = { version = "0.24.1", default-features = false, features = ["tokio-runtime", "dns-over-h3", "dns-over-https", "dns-over-quic"] }
-
-# Line tables keep panic and backtrace locations while making builds faster and
-# binaries smaller.
-[profile.dev]
-debug = "line-tables-only"
-
-[profile.dev.package."*"]
-debug = false
