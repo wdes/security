@@ -28,9 +28,6 @@ env:
     # Pinned, not "stable": rustfmt and clippy findings move between releases,
     # and the crate's rust-version is explicit.
     RUST_VERSION: "1.99.1"
-    # Warnings are errors in both jobs, so CI fails on what `cargo clippy --
-    # -D warnings` fails on locally.
-    RUSTFLAGS: "-D warnings"
 
 defaults:
     run:
@@ -68,8 +65,12 @@ jobs:
             - name: Format
               run: cargo fmt -p snow-scanner-server-laravel -- --check
 
+            # `--no-deps` is what keeps `-D warnings` on this crate. Without it
+            # clippy lints the path dependencies too, and the worker has pedantic
+            # findings of its own that are not this crate's to fix. A global
+            # RUSTFLAGS would do the same damage to every crate in the graph.
             - name: Clippy
-              run: cargo clippy -p snow-scanner-server-laravel --all-targets --locked -- -D warnings
+              run: cargo clippy -p snow-scanner-server-laravel --all-targets --locked --no-deps -- -D warnings
 
     test:
         name: Test
