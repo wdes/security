@@ -14,23 +14,22 @@ OUT="$PROJECT_ROOT/data/collections/microsoft/email-servers.txt"
 # 1. Microsoft's endpoint feed, endpoint id 10: the SMTP-inbound (tcp 25) set
 #    they publish. data/collections/microsoft/email-servers.txt has been this
 #    list since it was created.
-# 2. DNS. The feed leaves out the fleet that actually answers their MX
+# 2. DNS. The feed leaves out the fleet that answers the consumer MX
 #    (*.olc.protection.outlook.com), and that is where the mail we send is
 #    refused. Resolving the MX of the consumer domains is what surfaces it.
 #
-# The feed also lists 2a01:111:f400::/48 and 2a01:111:f403::/48 as SMTP-inbound,
-# but no Microsoft MX publishes AAAA, so mail never routes over them. They stay
-# in the file: they are what Microsoft says, and the point of the list is to
-# know Microsoft's, not to model what today's resolvers return.
+# The two ranges are not dead weight: 2a01:111:f403::/48 is where Microsoft 365
+# tenant MX (*.mail.protection.outlook.com) answer on port 25 over IPv6. Only
+# the consumer fleet has no AAAA, which is why the resolve below never sees one.
 #
 # The observed fleet is collapsed to /16, the shortest prefix that survives a
 # re-resolve, and a /16 already covered by a published range is dropped rather
 # than written twice. Every address it was built from is then checked against
 # the ranges actually emitted, so the collapse cannot quietly lose one.
 #
-# AAAA on an MX is a tripwire, not a case to handle: Microsoft publishes none
-# today, so one appearing means the routing assumptions elsewhere are stale.
-# The script says so and stops instead of dropping the address.
+# AAAA on a consumer MX is a tripwire, not a case to handle: none has one today,
+# so one appearing means the routing assumptions elsewhere are stale. The script
+# says so and stops instead of dropping the address.
 
 CLIENT_REQUEST_ID='b10c5ed1-bad1-445f-b386-b919946339a7'
 FEED="https://endpoints.office.com/endpoints/worldwide?clientrequestid=$CLIENT_REQUEST_ID&ServiceAreas=Exchange"
