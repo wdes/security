@@ -111,3 +111,11 @@ conf-files = [
     "/etc/snow-scanner/.env",
     "/etc/snow-scanner/worker.env"
 ]
+
+# Thin LTO and one codegen unit, as tab-atelier builds its release binaries.
+# Profiles are workspace-wide, so this applies to every member — which is why
+# they live here and not in the Laravel crate, where cargo silently ignores
+# them ("profiles for the non root package will be ignored").
+[profile.release]
+lto = "thin"
+codegen-units = 1
