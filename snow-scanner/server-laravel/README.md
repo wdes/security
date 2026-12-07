@@ -89,23 +89,38 @@ cargo build -p snow-scanner-server-laravel --release --locked
 
 ## What was checked
 
-`cargo clippy --all-targets -- -D warnings` is clean and `cargo fmt --check`
-passes on these exact files, with the lint levels above. One unit test passes;
-the four integration tests compile but need the database described above.
+Against the real dependencies, not a stand-in:
 
-Two substitutions were needed to reach that on this machine, and both are worth
-knowing:
+- `cargo fmt --check` and `cargo clippy --all-targets --locked --no-deps -- -D
+  warnings` are clean.
+- `cargo test --locked` passes all five tests with `DATABASE_URL` pointing at a
+  running MariaDB.
+- `snow-scanner-laravel migrate` on an empty database produces the Diesel schema
+  exactly: `scanners(ip, ip_type)` and `scan_tasks(task_group_id, cidr)` as
+  composite primary keys, `ip_type` as `tinyint unsigned`.
+- The server was run and each route exercised with `curl`: `/` and `/ping`
+  200; `/collections/wdes/bad-networks.txt` serves the file; traversal attempts
+  are 404; `/report` on a real address does a real PTR lookup and answers the
+  "did not match" 422; `/scan` writes rows and `/scan/tasks` renders them.
 
-- **`database-postgres` instead of `database-mysql`.** `libmariadb` development
-  headers are not installed and there is no passwordless sudo here, so the MySQL
-  backend cannot link. The schema builder and query builder calls are identical
-  on both; the feature flag is the only difference. Worth a `cargo build` against
-  the real feature before releasing.
-- **A stub worker crate with the real crate's public signatures**, because
-  `snow-scanner-worker` pulls in Diesel with the MySQL backend and hits the same
-  missing headers. That stub type-checks the Laravel-facing code; the calls into
-  the worker (`ScannerNode`, `WorkerMessages`, `validate_ip`, `get_dns_rr`)
-  were verified by reading the worker's source, not by the compiler.
+That is also how two real bugs were found that a signature-only stub had hidden
+— a 500 on every `/collections` and `/scanners` request from using the wrong
+config extractor, and an import that does not exist in the worker crate. Worth
+remembering if this code is ever refactored against another stub.
+
+The MariaDB headers were not installed on the machine this was written on and
+there is no passwordless sudo, so they were extracted from the `.deb` without
+root:
+
+```sh
+apt-get download libmariadb-dev libmariadb3
+for d in *.deb; do dpkg-deb -x "$d" root; done
+sed -i 's|^prefix=/usr$|prefix='"$PWD"'/root/usr|' root/usr/lib/*/pkgconfig/*.pc
+
+export PKG_CONFIG_PATH=$PWD/root/usr/lib/x86_64-linux-gnu/pkgconfig
+export MYSQLCLIENT_LIB_DIR=$PWD/root/usr/lib/x86_64-linux-gnu
+export MYSQLCLIENT_INCLUDE_DIR=$PWD/root/usr/include/mariadb
+```
 
 Enforced on every pull request touching `snow-scanner/` by
 `.github/workflows/rust.yml`: format, clippy with `-D warnings`, tests against a
