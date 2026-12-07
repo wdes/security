@@ -32,3 +32,11 @@ serde_json.workspace = true
 weighted-rs.workspace = true
 rayon = "1.10.0"
 rand = "0.8.5"
+
+[features]
+# `ip_addr.rs` has a hand-rolled `is_global` for stable and delegates to the
+# std one behind this flag. Declaring it does two things: it lets
+# `--cfg feature="unstable"` actually select that path, and it stops
+# `unexpected_cfgs` warning on every stable build about a feature the manifest
+# never mentioned.
+unstable = []
