@@ -11,6 +11,21 @@ STATIC_DATA_DIR="$PWD/../data" \
 cargo run --release
 ```
 
+This is the Rocket server. A Laravel for Rust port of the same API lives in
+[`server-laravel/`](server-laravel/README.md); it is a workspace member but not a
+default one, so the command above still builds this binary:
+
+```sh
+cargo build -p snow-scanner-server-laravel --release
+```
+
+## Workspace layout
+
+- `.` — the Rocket server (default member)
+- `src/worker` — the scanning worker and its scanners
+- `server-laravel` — the same API on [Laravel for
+  Rust](https://laravel.com/rust/docs/installation), in progress
+
 ## Run in production
 
 The env file located at `/etc/snow-scanner/.env`:
