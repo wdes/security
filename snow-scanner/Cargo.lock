@@ -3306,9 +3306,9 @@ dependencies = [
 
 [[package]]
 name = "mysqlclient-sys"
-version = "0.4.7"
+version = "0.5.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "86a34a2bdec189f1060343ba712983e14cad7e87515cfd9ac4653e207535b6b1"
+checksum = "8d887805b0b6bba56a2cc859b8a0ab9c693723be1da6bdc107abd1f373d0c475"
 dependencies = [
  "pkg-config",
  "semver",

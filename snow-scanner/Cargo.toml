@@ -68,6 +68,18 @@ weighted-rs.workspace = true
 [workspace.dependencies]
 # mariadb-dev on Alpine
 # "mysqlclient-src" "mysql_backend"
+#
+# diesel treats mysqlclient-sys as `>=0.2.5, <0.6.0`, so the lock can land on a
+# 0.4.x that does not work with a distro MariaDB: 0.4.7 replaces the
+# `mysql_option` enum with a shim exposing five constants, and diesel 2.4.1
+# needs `MYSQL_OPT_LOCAL_INFILE` and `MYSQL_REPORT_DATA_TRUNCATION` from it.
+# It also never tells diesel it is on MariaDB, so diesel compiles for MySQL and
+# asks for those two. 0.5.5 re-exports the whole enum and emits the
+# `libmariadb` metadata diesel looks for.
+#
+# The lock is on 0.5.5. If it ever drops back to 0.4.x, the build fails on
+# Debian and Ubuntu with `cannot find value MYSQL_REPORT_DATA_TRUNCATION`;
+# `cargo update -p mysqlclient-sys --precise 0.5.5` restores it.
 diesel = { version = "^2", default-features = false, features = ["mysql", "chrono", "uuid"] }
 
 dns-ptr-resolver = {git = "https://github.com/wdes/dns-ptr-resolver.git"}
