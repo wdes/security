@@ -515,7 +515,7 @@ async fn report_counts<'a>(rocket: Rocket<rocket::Build>) -> Rocket<rocket::Buil
         .get()
         .await
         .unwrap_or_else(|e| {
-            error!("failed to connect to MySQL database: {e}");
+            span_error!("failed to connect to MySQL database" => error!("{e}"));
             panic!("aborting launch");
         });
     match Scanner::list_names(STRETCHOID, &mut DbConnection(conn)).await {
@@ -584,7 +584,7 @@ async fn main() -> Result<(), rocket::Error> {
                         .get()
                         .await
                         .unwrap_or_else(|e| {
-                            error!("failed to connect to MySQL database: {e}");
+                            span_error!("failed to connect to MySQL database" => error!("{e}"));
                             panic!("aborting launch");
                         });
                     rocket::tokio::spawn(async move {

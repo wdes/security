@@ -51,7 +51,7 @@ default-members = ["."]
 unstable = []
 
 [dependencies]
-rocket_db_pools = { version = "0.3.0", default-features = false, features = ["diesel_mysql"] }
+rocket_db_pools = { version = "0.4.0-rc.1", default-features = false, features = ["diesel_mysql"] }
 snow-scanner-worker = {path = "./src/worker"}
 diesel.workspace = true
 dns-ptr-resolver.workspace = true
@@ -73,8 +73,8 @@ diesel = { version = "^2", default-features = false, features = ["mysql", "chron
 dns-ptr-resolver = {git = "https://github.com/wdes/dns-ptr-resolver.git"}
 hickory-resolver = { version = "0.24.1", default-features = false, features = ["tokio-runtime", "dns-over-h3", "dns-over-https", "dns-over-quic"]}
 
-rocket = "0.5.4"
-rocket_ws = "0.2.0"
+rocket = "0.6.0-rc.1"
+rocket_ws = "0.3.0-rc.1"
 chrono = "0.4.38"
 uuid = { version = "1.10.0", default-features = false, features = ["v7", "serde", "std"] }
 cidr = "0.3.0"
