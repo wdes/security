@@ -30,7 +30,7 @@ env:
     RUST_VERSION: "1.99.1"
     # What the Rust crate needs to link against libmariadb, plus what the
     # packaging and test steps call.
-    BUILD_PACKAGES: "build-essential pkg-config libmariadb-dev cmake curl ca-certificates git"
+    BUILD_PACKAGES: "build-essential pkg-config libmariadb-dev libmariadb-dev-compat cmake curl ca-certificates git"
 
 jobs:
     build:
@@ -55,6 +55,12 @@ jobs:
             - name: Check out
               uses: actions/checkout@v7
 
+            # These jobs run inside debian:trixie, so the steps run as root
+            # while the checkout is owned by the runner's user. Without this,
+            # every `git` command dies with "detected dubious ownership".
+            - name: Mark the checkout safe for git
+              run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
             # `cargo build` first, then `--no-build`: cargo-deb's own build step
             # runs in a stripped environment and cannot find mysql_config, and
             # splitting them makes a failed compile distinguishable from a
@@ -75,7 +81,7 @@ jobs:
                   base="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
                   case "$GITHUB_REF" in
                       refs/tags/v*) version="${GITHUB_REF#refs/tags/v}-1" ;;
-                      *) version="${base}-0.ci.$(git rev-parse --short HEAD)" ;;
+                      *) version="${base}-0.ci.$(printf '%s' "$GITHUB_SHA" | cut -c1-7)" ;;
                   esac
                   echo "deb=$version" >> "$GITHUB_OUTPUT"
                   echo "Packaging as $version"
@@ -89,7 +95,7 @@ jobs:
                       --output "$GITHUB_WORKSPACE/dist"
 
             - name: Upload the package
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                   name: deb
                   path: dist/*.deb
@@ -105,13 +111,19 @@ jobs:
               run: |
                   apt-get update
                   apt-get install --yes --no-install-recommends \
-                      ca-certificates curl git systemd mariadb-server
+                      ca-certificates curl git systemd mariadb-server libmariadb3
 
             - name: Check out
               uses: actions/checkout@v7
 
+            # Same reason as the build job: root inside the container, checkout
+            # owned by the runner user. scripts/check-deb.sh calls `git ls-files`
+            # to compare the packaged data files against the tracked ones.
+            - name: Mark the checkout safe for git
+              run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
             - name: Download the package
-              uses: actions/download-artifact@v4
+              uses: actions/download-artifact@v8
               with:
                   name: deb
                   path: dist
