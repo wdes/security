@@ -48,10 +48,10 @@ jobs:
 
             # MySQL headers, because the crate links libmariadb even to typecheck.
             - name: Install build dependencies
-              run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libmariadb-dev pkg-config
+              run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libmariadb-dev libmariadb-dev-compat pkg-config
 
             - name: Cache the registry and target directory
-              uses: actions/cache@v4
+              uses: actions/cache@v6
               with:
                   path: |
                       ~/.cargo/registry
@@ -103,10 +103,10 @@ jobs:
                   rustup default "$RUST_VERSION"
 
             - name: Install build dependencies
-              run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libmariadb-dev pkg-config
+              run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libmariadb-dev libmariadb-dev-compat pkg-config
 
             - name: Cache the registry and target directory
-              uses: actions/cache@v4
+              uses: actions/cache@v6
               with:
                   path: |
                       ~/.cargo/registry
@@ -131,10 +131,10 @@ jobs:
                   rustup default "$RUST_VERSION"
 
             - name: Install build dependencies
-              run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libmariadb-dev pkg-config
+              run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libmariadb-dev libmariadb-dev-compat pkg-config
 
             - name: Cache the registry and target directory
-              uses: actions/cache@v4
+              uses: actions/cache@v6
               with:
                   path: |
                       ~/.cargo/registry
