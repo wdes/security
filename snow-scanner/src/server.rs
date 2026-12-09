@@ -229,7 +229,7 @@ impl<'a> Worker<'a> {
         self.authenticated
     }
 
-    pub fn authenticate(&mut self, login: String) -> &Worker {
+    pub fn authenticate(&mut self, login: String) -> &Worker<'_> {
         if self.authenticated {
             warn!(
                 "Worker is already authenticated as {}",
