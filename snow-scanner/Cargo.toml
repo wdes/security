@@ -96,9 +96,30 @@ priority = "optional"
 assets = [
     { source = "README.md", dest = "usr/share/doc/snow-scanner/README", mode = "644"},
     { source = "../data/collections/*/*", dest = "usr/share/snow-scanner/data/collections", mode = "644"},
-    { source = "../data/scanners/*", dest = "usr/share/snow-scanner/data/scanners", mode = "644"},
-    { source = "target/release/snow-scanner", dest = "usr/bin/snow-scanner", mode = "777"},
-    { source = "target/release/snow-scanner-worker", dest = "usr/bin/snow-scanner-worker", mode = "777"},
+
+    # Listed one by one, not `../data/scanners/*`. A wildcard shipped whatever
+    # happened to be in the working tree, so a local build picked up
+    # `digitalocean_announced_ips_full.txt` — 44 MB of generated IPs, and
+    # gitignored, so a CI build silently produced a different package. Naming
+    # the files makes "what ships" answerable by reading this list.
+    { source = "../data/scanners/anssi.txt", dest = "usr/share/snow-scanner/data/scanners/anssi.txt", mode = "644"},
+    { source = "../data/scanners/binaryedge_api_ips.txt", dest = "usr/share/snow-scanner/data/scanners/binaryedge_api_ips.txt", mode = "644"},
+    { source = "../data/scanners/censys.txt", dest = "usr/share/snow-scanner/data/scanners/censys.txt", mode = "644"},
+    { source = "../data/scanners/digitalocean_announced_ips.txt", dest = "usr/share/snow-scanner/data/scanners/digitalocean_announced_ips.txt", mode = "644"},
+    { source = "../data/scanners/digitalocean_announced_ips_simpler.txt", dest = "usr/share/snow-scanner/data/scanners/digitalocean_announced_ips_simpler.txt", mode = "644"},
+    { source = "../data/scanners/digitalocean_announced_ips_with_reverse.txt", dest = "usr/share/snow-scanner/data/scanners/digitalocean_announced_ips_with_reverse.txt", mode = "644"},
+    { source = "../data/scanners/digitalocean_ips.txt", dest = "usr/share/snow-scanner/data/scanners/digitalocean_ips.txt", mode = "644"},
+    { source = "../data/scanners/digitalocean_ips_vs_announced_ips.diff", dest = "usr/share/snow-scanner/data/scanners/digitalocean_ips_vs_announced_ips.diff", mode = "644"},
+    { source = "../data/scanners/internet-measurement.com.txt", dest = "usr/share/snow-scanner/data/scanners/internet-measurement.com.txt", mode = "644"},
+    { source = "../data/scanners/stretchoid_ranges.txt", dest = "usr/share/snow-scanner/data/scanners/stretchoid_ranges.txt", mode = "644"},
+
+    # Conffiles. The units name these as EnvironmentFile, so a package without
+    # them installs a service that cannot start.
+    { source = "debian/snow-scanner.env", dest = "etc/snow-scanner/.env", mode = "640"},
+    { source = "debian/snow-scanner-worker.env", dest = "etc/snow-scanner/worker.env", mode = "640"},
+
+    { source = "target/release/snow-scanner", dest = "usr/bin/snow-scanner", mode = "755"},
+    { source = "target/release/snow-scanner-worker", dest = "usr/bin/snow-scanner-worker", mode = "755"},
 ]
 
 maintainer-scripts = "debian/"
