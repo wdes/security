@@ -1,0 +1,147 @@
+name: Debian package
+
+# Built and tested inside debian:trixie, not on the runner's own image: the
+# package ends up with trixie's glibc and trixie's systemd, and testing it on
+# anything else would verify a different artefact.
+on:
+    push:
+        branches: [main]
+        tags: ["v*"]
+        paths:
+            - "snow-scanner/**"
+            - "data/**"
+            - ".github/workflows/package.yml"
+    pull_request:
+        paths:
+            - "snow-scanner/**"
+            - "data/**"
+            - ".github/workflows/package.yml"
+    workflow_dispatch:
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+    contents: read
+
+env:
+    CARGO_TERM_COLOR: always
+    RUST_VERSION: "1.99.1"
+    # What the Rust crate needs to link against libmariadb, plus what the
+    # packaging and test steps call.
+    BUILD_PACKAGES: "build-essential pkg-config libmariadb-dev cmake curl ca-certificates git"
+
+jobs:
+    build:
+        name: Build the .deb
+        runs-on: ubuntu-24.04
+        container: debian:trixie
+        steps:
+            - name: Install build dependencies
+              run: |
+                  apt-get update
+                  apt-get install --yes --no-install-recommends $BUILD_PACKAGES
+
+            - name: Install the Rust toolchain and cargo-deb
+              run: |
+                  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+                      | sh -s -- -y --profile minimal --default-toolchain "$RUST_VERSION"
+                  . "$HOME/.cargo/env"
+                  cargo install cargo-deb --locked
+                  cargo --version
+                  cargo deb --version
+
+            - name: Check out
+              uses: actions/checkout@v7
+
+            # `cargo build` first, then `--no-build`: cargo-deb's own build step
+            # runs in a stripped environment and cannot find mysql_config, and
+            # splitting them makes a failed compile distinguishable from a
+            # failed package in the log.
+            - name: Build the release binaries
+              working-directory: snow-scanner
+              run: |
+                  . "$HOME/.cargo/env"
+                  cargo build --release --locked -p snow-scanner -p snow-scanner-worker
+
+            # Released tarballs have versions like 1.1.0-1. A tag overrides it,
+            # so `v1.2.0` produces 1.2.0-1 and a bare main build is `-0.ci.<sha>`,
+            # which sorts below any real release.
+            - name: Work out the version
+              id: version
+              working-directory: snow-scanner
+              run: |
+                  base="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+                  case "$GITHUB_REF" in
+                      refs/tags/v*) version="${GITHUB_REF#refs/tags/v}-1" ;;
+                      *) version="${base}-0.ci.$(git rev-parse --short HEAD)" ;;
+                  esac
+                  echo "deb=$version" >> "$GITHUB_OUTPUT"
+                  echo "Packaging as $version"
+
+            - name: Build the package
+              working-directory: snow-scanner
+              run: |
+                  . "$HOME/.cargo/env"
+                  cargo deb -p snow-scanner --no-build \
+                      --deb-version "${{ steps.version.outputs.deb }}" \
+                      --output "$GITHUB_WORKSPACE/dist"
+
+            - name: Upload the package
+              uses: actions/upload-artifact@v4
+              with:
+                  name: deb
+                  path: dist/*.deb
+                  if-no-files-found: error
+
+    integration:
+        name: Install and use it
+        needs: build
+        runs-on: ubuntu-24.04
+        container: debian:trixie
+        steps:
+            - name: Install test dependencies
+              run: |
+                  apt-get update
+                  apt-get install --yes --no-install-recommends \
+                      ca-certificates curl git systemd mariadb-server
+
+            - name: Check out
+              uses: actions/checkout@v7
+
+            - name: Download the package
+              uses: actions/download-artifact@v4
+              with:
+                  name: deb
+                  path: dist
+
+            # MariaDB, because the server reads and writes real tables and the
+            # integration test runs the migrations before starting it. No
+            # service container: this job is itself a container.
+            - name: Start MariaDB
+              run: |
+                  mkdir -p /run/mysqld
+                  chown mysql:mysql /run/mysqld
+                  mariadbd-safe --skip-networking=0 --bind-address=127.0.0.1 &
+                  for _ in $(seq 1 60); do
+                      mariadb-admin ping --silent && break
+                      sleep 1
+                  done
+                  mariadb -e "CREATE DATABASE snow_scanner_test;
+                              CREATE USER 'snow_scanner'@'127.0.0.1' IDENTIFIED BY 'snow_scanner';
+                              GRANT ALL ON snow_scanner_test.* TO 'snow_scanner'@'127.0.0.1';"
+
+            # The single reason this job exists: install the artefact and use
+            # it. See the header of scripts/check-deb.sh for what it asserts.
+            - name: Install and exercise the package
+              env:
+                  DB_URL: mysql://snow_scanner:snow_scanner@127.0.0.1/snow_scanner_test
+              run: snow-scanner/scripts/check-deb.sh "$(ls "$PWD"/dist/*.deb | head -1)"
+
+            - name: Collect logs
+              if: failure()
+              run: |
+                  echo "=== server ==="; cat /tmp/server.log || true
+                  echo "=== migrate ==="; cat /tmp/migrate.log || true
+                  echo "=== dpkg ==="; dpkg -l | grep snow-scanner || true
