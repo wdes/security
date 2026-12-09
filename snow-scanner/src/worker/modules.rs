@@ -69,7 +69,7 @@ impl Into<WorkerMessages> for String {
 
 impl Into<RocketMessage> for WorkerMessages {
     fn into(self) -> RocketMessage {
-        RocketMessage::Text(self.to_string())
+        RocketMessage::Text(self.to_string().into())
     }
 }
 
@@ -79,7 +79,7 @@ impl TryInto<WorkerMessages> for RocketMessage {
     fn try_into(self) -> Result<WorkerMessages, Self::Error> {
         match self {
             RocketMessage::Text(data) => {
-                let data: WorkerMessages = data.into();
+                let data: WorkerMessages = data.to_string().into();
                 Ok(data)
             }
             _ => Err("Only text is supported".to_string()),

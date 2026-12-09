@@ -11,7 +11,6 @@ use rocket::{
     futures::SinkExt,
     http::Status,
     request::{FromParam, FromRequest, Outcome, Request},
-    trace::error,
     Rocket, State,
 };
 use rocket_db_pools::{
@@ -516,7 +515,7 @@ async fn report_counts<'a>(rocket: Rocket<rocket::Build>) -> Rocket<rocket::Buil
         .get()
         .await
         .unwrap_or_else(|e| {
-            span_error!("failed to connect to MySQL database" => error!("{e}"));
+            error!("failed to connect to MySQL database: {e}");
             panic!("aborting launch");
         });
     match Scanner::list_names(STRETCHOID, &mut DbConnection(conn)).await {
@@ -585,7 +584,7 @@ async fn main() -> Result<(), rocket::Error> {
                         .get()
                         .await
                         .unwrap_or_else(|e| {
-                            span_error!("failed to connect to MySQL database" => error!("{e}"));
+                            error!("failed to connect to MySQL database: {e}");
                             panic!("aborting launch");
                         });
                     rocket::tokio::spawn(async move {

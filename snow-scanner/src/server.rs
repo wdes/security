@@ -162,7 +162,7 @@ impl<'a> Worker<'a> {
     }
 
     pub async fn tick(&mut self) -> Result<bool, ()> {
-        match self.send(rocket_ws::Message::Ping(vec![])).await {
+        match self.send(rocket_ws::Message::Ping(Vec::new().into())).await {
             Ok(_) => Ok(false),
             Err(err) => {
                 error!("Processing error: {err}");
@@ -292,7 +292,7 @@ impl<'a> Worker<'a> {
         // it has a request to send
         if let Some(worker_reply) = worker_reply {
             let msg_string: String = worker_reply.to_string();
-            match self.send(rocket_ws::Message::Text(msg_string)).await {
+            match self.send(rocket_ws::Message::Text(msg_string.into())).await {
                 Ok(_) => match worker_reply {
                     WorkerMessages::DoWorkRequest { .. } => {}
                     msg => error!("No implemented: {:#?}", msg),
