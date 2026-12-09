@@ -1,0 +1,179 @@
+#!/bin/sh
+#
+# Integration test for the built .deb: install it and use it.
+#
+# Run inside a Debian trixie container, as root, from a checkout — the data
+# check compares the installed files against what git tracks, so it needs the
+# repository.
+#
+#   scripts/check-deb.sh /path/to/snow-scanner_1.1.0-1_amd64.deb
+#
+# What it is guarding against, in order of how likely it was to break:
+#
+#   1. A package that installs a service that cannot start, because the
+#      EnvironmentFile its unit names was not shipped.
+#   2. A package whose data files do not match the checkout, because the asset
+#      list was a wildcard and picked up whatever was on the build machine.
+#   3. A server that starts but answers 404 for /collections and /scanners,
+#      because STATIC_DATA_DIR is not what the unit points at.
+
+set -eu
+
+DEB="${1:?usage: check-deb.sh <path to .deb>}"
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+
+PASS=0
+FAIL=0
+
+ok() {
+	PASS=$((PASS + 1))
+	printf '  ok    %s\n' "$1"
+}
+
+bad() {
+	FAIL=$((FAIL + 1))
+	printf '  FAIL  %s\n' "$1" >&2
+}
+
+check() {
+	# check <description> <command...>
+	description="$1"
+	shift
+	if "$@" >/dev/null 2>&1; then ok "$description"; else bad "$description"; fi
+}
+
+section() {
+	printf '\n== %s\n' "$1"
+}
+
+cleanup() {
+	if [ -n "${SERVER_PID:-}" ]; then
+		kill "$SERVER_PID" 2>/dev/null || true
+	fi
+}
+trap cleanup EXIT INT TERM
+
+section "Install"
+dpkg -i "$DEB" >/dev/null 2>&1 || dpkg -i "$DEB" || {
+	bad "dpkg -i failed"
+	exit 1
+}
+ok "dpkg -i $DEB"
+
+check "package is registered" dpkg-query -W -f='${Package}' snow-scanner
+
+section "Files and modes"
+for binary in /usr/bin/snow-scanner /usr/bin/snow-scanner-worker; do
+	check "$binary is 755" test "$(stat -c %a "$binary")" = 755
+	check "$binary runs" "$binary" --help
+done
+
+for unit in /lib/systemd/system/snow-scanner.service /lib/systemd/system/snow-scanner-worker.service; do
+	check "$unit is installed" test -f "$unit"
+done
+
+# The units have a non-optional `EnvironmentFile=`, so a package missing these
+# installs services that fail immediately. This is the regression that shipped.
+for conf in /etc/snow-scanner/.env /etc/snow-scanner/worker.env; do
+	check "$conf exists" test -f "$conf"
+	check "$conf is a dpkg conffile" sh -c "dpkg-query -W -f='\${Conffiles}' snow-scanner | grep -q ' $conf '"
+done
+
+check "both units verify" systemd-analyze verify \
+	/lib/systemd/system/snow-scanner.service \
+	/lib/systemd/system/snow-scanner-worker.service
+
+section "Data files match the checkout"
+# Every data file git tracks has to be in the package. A wildcard asset list
+# used to pull in a gitignored 44 MB file locally, so a CI build produced a
+# different package from a developer's.
+missing=0
+for tracked in $(cd "$REPO" && git ls-files data); do
+	installed="/usr/share/snow-scanner/${tracked}"
+	if [ ! -f "$installed" ]; then
+		bad "missing from the package: $tracked"
+		missing=$((missing + 1))
+	fi
+done
+[ "$missing" -eq 0 ] && ok "all $(cd "$REPO" && git ls-files data | wc -l) tracked data files are installed"
+
+section "Start the server"
+# Read the values the *package* ships, so this tests the shipped defaults
+# rather than whatever this script would have chosen.
+shipped() {
+	sed -n "s/^$1=//p" /etc/snow-scanner/.env | tail -1
+}
+
+SERVER_ADDRESS="$(shipped SERVER_ADDRESS)"
+STATIC_DATA_DIR="$(shipped STATIC_DATA_DIR)"
+export SERVER_ADDRESS STATIC_DATA_DIR
+export DB_URL="${DB_URL:?set DB_URL to a throwaway database}"
+
+[ -n "$STATIC_DATA_DIR" ] || {
+	bad "/etc/snow-scanner/.env does not set STATIC_DATA_DIR"
+	exit 1
+}
+
+snow-scanner migrate >/tmp/migrate.log 2>&1 || {
+	bad "migrate failed"
+	cat /tmp/migrate.log
+	exit 1
+}
+ok "migrate created the schema"
+
+snow-scanner >/tmp/server.log 2>&1 &
+SERVER_PID=$!
+
+port="${SERVER_ADDRESS##*:}"
+for _ in $(seq 1 40); do
+	curl -fsS "http://127.0.0.1:$port/ping" >/dev/null 2>&1 && break
+	sleep 0.5
+done
+
+status() {
+	curl -s -o /dev/null -w '%{http_code}' "$@"
+}
+
+check "GET /ping answers 200" test "$(status "http://127.0.0.1:$port/ping")" = 200
+check "GET / answers 200" test "$(status "http://127.0.0.1:$port/")" = 200
+
+section "Serving the packaged data"
+# The reason STATIC_DATA_DIR exists: these two read files off disk, and a server
+# whose data path is wrong answers 404 for both while looking perfectly healthy.
+collection_body="$(curl -fsS "http://127.0.0.1:$port/collections/wdes/bad-networks.txt" || true)"
+if [ -n "$collection_body" ]; then
+	ok "GET /collections/wdes/bad-networks.txt serves content"
+else
+	bad "GET /collections/wdes/bad-networks.txt returned nothing"
+fi
+
+check "the served collection matches the packaged file" sh -c \
+	"curl -fsS 'http://127.0.0.1:$port/collections/wdes/bad-networks.txt' | cmp -s - /usr/share/snow-scanner/data/collections/wdes/bad-networks.txt"
+
+check "GET /scanners/censys serves the packaged file" sh -c \
+	"curl -fsS 'http://127.0.0.1:$port/scanners/censys' | cmp -s - /usr/share/snow-scanner/data/scanners/censys.txt"
+
+check "GET /scanners/unknown answers 404" test "$(status "http://127.0.0.1:$port/scanners/unknown")" = 404
+
+section "Traversal"
+check "a traversal attempt is refused" test \
+	"$(status --path-as-is "http://127.0.0.1:$port/collections/../../etc/passwd")" = 404
+
+section "Report and scan"
+check "POST /report with a non-address answers 422" test \
+	"$(status -X POST -d 'ip=nope' "http://127.0.0.1:$port/report")" = 422
+
+check "POST /scan with a short username answers 422" test \
+	"$(status -X POST -d 'username=bob&ips=203.0.113.0/24' "http://127.0.0.1:$port/scan")" = 422
+
+check "POST /scan with a bad range answers 422" test \
+	"$(status -X POST -d 'username=william&ips=nope' "http://127.0.0.1:$port/scan")" = 422
+
+check "POST /scan accepts a range" sh -c \
+	"curl -fsS -X POST -d 'username=william&ips=203.0.113.0/24' 'http://127.0.0.1:$port/scan' | grep -q 'New task added'"
+
+check "GET /scan/tasks lists it" sh -c \
+	"curl -fsS 'http://127.0.0.1:$port/scan/tasks' | grep -q '203.0.113.0/24'"
+
+printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
+[ "$FAIL" -eq 0 ]
