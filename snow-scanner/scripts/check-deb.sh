@@ -24,6 +24,19 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 
 PASS=0
 FAIL=0
+SECTION="startup"
+
+# Retries and curls all have timeouts, but one stuck command (a client waiting on
+# a socket, a unit verifier waiting on a bus) would otherwise hold the job until
+# its own timeout and take the log with it. This turns that into a failure that
+# names the section it died in.
+WATCHDOG_SECONDS="${WATCHDOG_SECONDS:-420}"
+(
+	sleep "$WATCHDOG_SECONDS"
+	printf '\nwatchdog: still running after %ss, stuck in: %s\n' "$WATCHDOG_SECONDS" "$SECTION" >&2
+	kill -TERM 0
+) &
+WATCHDOG=$!
 
 ok() {
 	PASS=$((PASS + 1))
@@ -43,10 +56,12 @@ check() {
 }
 
 section() {
-	printf '\n== %s\n' "$1"
+	SECTION="$1"
+	printf '\n== %s  (%s)\n' "$1" "$(date -u +%H:%M:%S)"
 }
 
 cleanup() {
+	kill "$WATCHDOG" 2>/dev/null || true
 	if [ -n "${SERVER_PID:-}" ]; then
 		kill "$SERVER_PID" 2>/dev/null || true
 	fi
@@ -54,7 +69,7 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 section "Install"
-dpkg -i "$DEB" >/dev/null 2>&1 || dpkg -i "$DEB" || {
+timeout 300 dpkg -i "$DEB" >/dev/null 2>&1 || timeout 300 dpkg -i "$DEB" || {
 	bad "dpkg -i failed"
 	exit 1
 }
@@ -79,7 +94,7 @@ for conf in /etc/snow-scanner/.env /etc/snow-scanner/worker.env; do
 	check "$conf is a dpkg conffile" sh -c "dpkg-query -W -f='\${Conffiles}' snow-scanner | grep -q ' $conf '"
 done
 
-check "both units verify" systemd-analyze verify \
+check "both units verify" timeout 60 systemd-analyze verify \
 	/lib/systemd/system/snow-scanner.service \
 	/lib/systemd/system/snow-scanner-worker.service
 
@@ -136,7 +151,7 @@ for migration in /usr/share/snow-scanner/migrations/*.sql; do
 done
 ok "the shipped migrations created the schema"
 
-snow-scanner >/tmp/server.log 2>&1 &
+setsid snow-scanner >/tmp/server.log 2>&1 </dev/null &
 SERVER_PID=$!
 
 port="${SERVER_ADDRESS##*:}"
