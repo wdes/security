@@ -127,9 +127,13 @@ ok "dpkg -i $DEB"
 check "package is registered" dpkg-query -W -f='${Package}' snow-scanner
 
 section "Files and modes"
+# Deliberately not `--help`: the Rocket binary has no such flag, so it treats
+# the argument as configuration and starts serving, which is what hung six runs
+# here for ten minutes each. The server is exercised for real further down; this
+# only asserts the file is what the package claims it is.
 for binary in /usr/bin/snow-scanner /usr/bin/snow-scanner-worker; do
 	check "$binary is 755" test "$(stat -c %a "$binary")" = 755
-	check "$binary runs" "$binary" --help
+	check "$binary is executable and non-empty" test -x "$binary" -a -s "$binary"
 done
 
 for unit in /lib/systemd/system/snow-scanner.service /lib/systemd/system/snow-scanner-worker.service; do
