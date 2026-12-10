@@ -85,8 +85,14 @@ section() {
 cleanup() {
 	touch "$DONE_FILE" 2>/dev/null || true
 	kill "$WATCHDOG" 2>/dev/null || true
+
 	if [ -n "${SERVER_PID:-}" ]; then
 		kill "$SERVER_PID" 2>/dev/null || true
+		# Reaped, not just signalled. A server still alive when the script
+		# returns keeps the step's process tree open, and the CI step never
+		# finishes: that is what a run that printed "28 passed" and then sat
+		# there for fifteen minutes was doing.
+		wait "$SERVER_PID" 2>/dev/null || true
 	fi
 }
 trap cleanup EXIT INT TERM
@@ -180,7 +186,10 @@ for migration in /usr/share/snow-scanner/migrations/*.sql; do
 done
 ok "the shipped migrations created the schema"
 
-setsid snow-scanner >/tmp/server.log 2>&1 </dev/null &
+# A direct child on purpose: `setsid` re-parents the server, so `$!` would be
+# the pid of a process that exits immediately and the kill below would miss the
+# real one. Descriptors are redirected, which is all the isolation needed.
+snow-scanner >/tmp/server.log 2>&1 </dev/null &
 SERVER_PID=$!
 
 port="${SERVER_ADDRESS##*:}"
