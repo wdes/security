@@ -2,6 +2,21 @@
 
 This project name is inspired by the Netflix series "The Snowpiercer"
 
+## Database
+
+Nothing in the Rust crates runs migrations: the Rocket binary has no subcommand
+for it and diesel's migration runner is not linked in. The package ships the
+schema under `/usr/share/snow-scanner/migrations/` and an operator applies it:
+
+```sh
+for f in /usr/share/snow-scanner/migrations/*.sql; do
+    mariadb --host="$DB_HOST" --user="$DB_USER" -p "$DB_NAME" < "$f"
+done
+```
+
+`scripts/check-deb.sh` does exactly this in CI, so the packaged files are known
+to apply.
+
 ## Run it
 
 ```sh

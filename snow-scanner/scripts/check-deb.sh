@@ -114,24 +114,45 @@ export DB_URL="${DB_URL:?set DB_URL to a throwaway database}"
 	exit 1
 }
 
-snow-scanner migrate >/tmp/migrate.log 2>&1 || {
-	bad "migrate failed"
-	cat /tmp/migrate.log
-	exit 1
-}
-ok "migrate created the schema"
+# The package ships the schema but nothing applies it automatically: the Rocket
+# binary has no migrate subcommand. Parse the DSN once and feed each file to the
+# client, which is also what an operator following the documentation does.
+DB_URL_PARSED="$(printf '%s' "$DB_URL" | sed -e 's|^[a-z+]*://||')"
+db_credentials="${DB_URL_PARSED%%@*}"
+db_hostport="${DB_URL_PARSED#*@}"
+db_user="${db_credentials%%:*}"
+db_password="${db_credentials#*:}"
+db_hostport="${db_hostport%%/*}"
+db_host="${db_hostport%%:*}"
+db_port="${db_hostport#*:}"
+[ "$db_port" = "$db_hostport" ] && db_port=3306
+
+for migration in /usr/share/snow-scanner/migrations/*.sql; do
+	if ! mariadb 		--host="$db_host" --port="$db_port" --user="$db_user" 		--password="$db_password" --database="${DB_URL_PARSED##*/}" 		<"$migration" >/tmp/migrate.log 2>&1; then
+		bad "applying $migration failed"
+		cat /tmp/migrate.log
+		exit 1
+	fi
+done
+ok "the shipped migrations created the schema"
 
 snow-scanner >/tmp/server.log 2>&1 &
 SERVER_PID=$!
 
 port="${SERVER_ADDRESS##*:}"
 for _ in $(seq 1 40); do
-	curl -fsS "http://127.0.0.1:$port/ping" >/dev/null 2>&1 && break
+	curl -fsS --max-time 5 "http://127.0.0.1:$port/ping" >/dev/null 2>&1 && break
 	sleep 0.5
 done
 
+if ! curl -fsS --max-time 5 "http://127.0.0.1:$port/ping" >/dev/null 2>&1; then
+	bad "the server never answered on 127.0.0.1:$port"
+	cat /tmp/server.log
+	exit 1
+fi
+
 status() {
-	curl -s -o /dev/null -w '%{http_code}' "$@"
+	curl -s --max-time 10 -o /dev/null -w '%{http_code}' "$@"
 }
 
 check "GET /ping answers 200" test "$(status "http://127.0.0.1:$port/ping")" = 200
@@ -140,7 +161,7 @@ check "GET / answers 200" test "$(status "http://127.0.0.1:$port/")" = 200
 section "Serving the packaged data"
 # The reason STATIC_DATA_DIR exists: these two read files off disk, and a server
 # whose data path is wrong answers 404 for both while looking perfectly healthy.
-collection_body="$(curl -fsS "http://127.0.0.1:$port/collections/wdes/bad-networks.txt" || true)"
+collection_body="$(curl -fsS --max-time 10 "http://127.0.0.1:$port/collections/wdes/bad-networks.txt" || true)"
 if [ -n "$collection_body" ]; then
 	ok "GET /collections/wdes/bad-networks.txt serves content"
 else
@@ -148,16 +169,22 @@ else
 fi
 
 check "the served collection matches the packaged file" sh -c \
-	"curl -fsS 'http://127.0.0.1:$port/collections/wdes/bad-networks.txt' | cmp -s - /usr/share/snow-scanner/data/collections/wdes/bad-networks.txt"
+	"curl -fsS --max-time 10 'http://127.0.0.1:$port/collections/wdes/bad-networks.txt' | cmp -s - /usr/share/snow-scanner/data/collections/wdes/bad-networks.txt"
 
 check "GET /scanners/censys serves the packaged file" sh -c \
-	"curl -fsS 'http://127.0.0.1:$port/scanners/censys' | cmp -s - /usr/share/snow-scanner/data/scanners/censys.txt"
+	"curl -fsS --max-time 10 'http://127.0.0.1:$port/scanners/censys' | cmp -s - /usr/share/snow-scanner/data/scanners/censys.txt"
 
-check "GET /scanners/unknown answers 404" test "$(status "http://127.0.0.1:$port/scanners/unknown")" = 404
+# 422, not 404: the scanner name is a path parameter with its own parser, and
+# Rocket answers a parse failure with 422 before the handler runs.
+check "GET /scanners/unknown is refused" test "$(status "http://127.0.0.1:$port/scanners/unknown")" = 422
 
 section "Traversal"
-check "a traversal attempt is refused" test \
-	"$(status --path-as-is "http://127.0.0.1:$port/collections/../../etc/passwd")" = 404
+# The status varies with how Rocket matches the manipulated path (422 today),
+# so the assertion is that it is not served, not that it is any one code.
+traversal_status="$(status --path-as-is "http://127.0.0.1:$port/collections/../../etc/passwd")"
+check "a traversal attempt is not served" test "$traversal_status" != 200
+check "a traversal attempt leaks nothing" sh -c \
+	"! curl -s --max-time 10 --path-as-is 'http://127.0.0.1:$port/collections/../../etc/passwd' | grep -q '^root:'"
 
 section "Report and scan"
 check "POST /report with a non-address answers 422" test \
@@ -170,10 +197,10 @@ check "POST /scan with a bad range answers 422" test \
 	"$(status -X POST -d 'username=william&ips=nope' "http://127.0.0.1:$port/scan")" = 422
 
 check "POST /scan accepts a range" sh -c \
-	"curl -fsS -X POST -d 'username=william&ips=203.0.113.0/24' 'http://127.0.0.1:$port/scan' | grep -q 'New task added'"
+	"curl -fsS --max-time 10 -X POST -d 'username=william&ips=203.0.113.0/24' 'http://127.0.0.1:$port/scan' | grep -q 'New task added'"
 
 check "GET /scan/tasks lists it" sh -c \
-	"curl -fsS 'http://127.0.0.1:$port/scan/tasks' | grep -q '203.0.113.0/24'"
+	"curl -fsS --max-time 10 'http://127.0.0.1:$port/scan/tasks' | grep -q '203.0.113.0/24'"
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

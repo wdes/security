@@ -123,6 +123,13 @@ assets = [
     { source = "../data/scanners/internet-measurement.com.txt", dest = "usr/share/snow-scanner/data/scanners/internet-measurement.com.txt", mode = "644"},
     { source = "../data/scanners/stretchoid_ranges.txt", dest = "usr/share/snow-scanner/data/scanners/stretchoid_ranges.txt", mode = "644"},
 
+    # The schema. Nothing in the Rust crates runs migrations — the Rocket
+    # binary has no subcommand for it and diesel's runner is not linked — so
+    # without these the package installs a server against empty tables, and
+    # every route that touches the database answers 500.
+    { source = "migrations/2024-06-22-201500_create_scanners_table/up.sql", dest = "usr/share/snow-scanner/migrations/2024-06-22-201500_create_scanners_table.sql", mode = "644"},
+    { source = "migrations/2024-06-23-10600_create_scan_tasks_table/up.sql", dest = "usr/share/snow-scanner/migrations/2024-06-23-10600_create_scan_tasks_table.sql", mode = "644"},
+
     # Conffiles. The units name these as EnvironmentFile, so a package without
     # them installs a service that cannot start.
     { source = "debian/snow-scanner.env", dest = "etc/snow-scanner/.env", mode = "640"},
