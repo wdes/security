@@ -87,11 +87,23 @@ cleanup() {
 	kill "$WATCHDOG" 2>/dev/null || true
 
 	if [ -n "${SERVER_PID:-}" ]; then
-		kill "$SERVER_PID" 2>/dev/null || true
-		# Reaped, not just signalled. A server still alive when the script
-		# returns keeps the step's process tree open, and the CI step never
-		# finishes: that is what a run that printed "28 passed" and then sat
-		# there for fifteen minutes was doing.
+		# Bounded, because the server handles SIGTERM for a graceful shutdown
+		# and a bare `wait` then blocks on it forever. A server still alive
+		# when the script returns keeps the step's process tree open and the
+		# step never finishes, which is what four runs did in a row.
+		kill -TERM "$SERVER_PID" 2>/dev/null || true
+
+		tries=0
+		while kill -0 "$SERVER_PID" 2>/dev/null && [ "$tries" -lt 20 ]; do
+			sleep 0.5
+			tries=$((tries + 1))
+		done
+
+		if kill -0 "$SERVER_PID" 2>/dev/null; then
+			echo "server ignored SIGTERM for 10s, sending SIGKILL" >&2
+			kill -KILL "$SERVER_PID" 2>/dev/null || true
+		fi
+
 		wait "$SERVER_PID" 2>/dev/null || true
 	fi
 }
