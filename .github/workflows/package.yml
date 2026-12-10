@@ -31,6 +31,9 @@ env:
     # What the Rust crate needs to link against libmariadb, plus what the
     # packaging and test steps call.
     BUILD_PACKAGES: "build-essential pkg-config libmariadb-dev libmariadb-dev-compat cmake curl ca-certificates git"
+    # For the integration step: a database to point at, systemd so the shipped
+    # units can be validated, and a client to apply the schema with.
+    TEST_PACKAGES: "systemd mariadb-server libmariadb3"
 
 jobs:
     build:
@@ -84,6 +87,7 @@ jobs:
                       *) version="${base}-0.ci.$(printf '%s' "$GITHUB_SHA" | cut -c1-7)" ;;
                   esac
                   echo "deb=$version" >> "$GITHUB_OUTPUT"
+                  echo "file=snow-scanner_${version}_amd64.deb" >> "$GITHUB_OUTPUT"
                   echo "Packaging as $version"
 
             - name: Build the package
@@ -94,48 +98,40 @@ jobs:
                       --deb-version "${{ steps.version.outputs.deb }}" \
                       --output "$GITHUB_WORKSPACE/dist"
 
+            # One file, named after itself, so a download from the run page is
+            # the .deb you can `dpkg -i` rather than a folder called "deb".
             - name: Upload the package
               uses: actions/upload-artifact@v7
               with:
-                  name: deb
-                  path: dist/*.deb
+                  name: ${{ steps.version.outputs.file }}
+                  path: ${{ github.workspace }}/dist/${{ steps.version.outputs.file }}
                   if-no-files-found: error
 
-    integration:
-        name: Install and use it
-        needs: build
-        runs-on: ubuntu-24.04
-        container: debian:trixie
-        steps:
+            # ---------------------------------------------------------------
+            # Integration: install the artefact and use it.
+            #
+            # This used to be a second job, reached through an uploaded
+            # artifact. `actions/download-artifact` then hung indefinitely in
+            # this container — no output, no error, just a step that never
+            # finished — so the package is now tested where it was built. The
+            # upload stays, but only as something a human can download.
+            # ---------------------------------------------------------------
+
+            # mariadb-server's postinst starts the service, which in a container
+            # with no init has nothing to talk to. policy-rc.d refuses that, the
+            # database is started by hand below.
             - name: Install test dependencies
               run: |
-                  apt-get update
-                  apt-get install --yes --no-install-recommends \
-                      ca-certificates curl git systemd mariadb-server libmariadb3
+                  printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d
+                  chmod +x /usr/sbin/policy-rc.d
+                  timeout 600 apt-get install --yes --no-install-recommends $TEST_PACKAGES
 
-            - name: Check out
-              uses: actions/checkout@v7
-
-            # Same reason as the build job: root inside the container, checkout
-            # owned by the runner user. scripts/check-deb.sh calls `git ls-files`
-            # to compare the packaged data files against the tracked ones.
-            - name: Mark the checkout safe for git
-              run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-
-            - name: Download the package
-              uses: actions/download-artifact@v8
-              with:
-                  name: deb
-                  path: dist
-
-            # MariaDB, because the server reads and writes real tables and the
-            # integration test runs the migrations before starting it. No
-            # service container: this job is itself a container.
             - name: Start MariaDB
               run: |
                   mkdir -p /run/mysqld
                   chown mysql:mysql /run/mysqld
-                  mariadbd-safe --skip-networking=0 --bind-address=127.0.0.1 &
+                  setsid mariadbd-safe --skip-networking=0 --bind-address=127.0.0.1 \
+                      >/tmp/mariadb.log 2>&1 </dev/null &
                   for _ in $(seq 1 60); do
                       mariadb-admin ping --silent && break
                       sleep 1
@@ -144,16 +140,17 @@ jobs:
                               CREATE USER 'snow_scanner'@'127.0.0.1' IDENTIFIED BY 'snow_scanner';
                               GRANT ALL ON snow_scanner_test.* TO 'snow_scanner'@'127.0.0.1';"
 
-            # The single reason this job exists: install the artefact and use
-            # it. See the header of scripts/check-deb.sh for what it asserts.
             - name: Install and exercise the package
               env:
                   DB_URL: mysql://snow_scanner:snow_scanner@127.0.0.1/snow_scanner_test
-              run: snow-scanner/scripts/check-deb.sh "$(ls "$PWD"/dist/*.deb | head -1)"
+              run: |
+                  package="$(ls "$GITHUB_WORKSPACE"/dist/*.deb | head -1)"
+                  echo "Testing $package"
+                  snow-scanner/scripts/check-deb.sh "$package"
 
             - name: Collect logs
               if: failure()
               run: |
                   echo "=== server ==="; cat /tmp/server.log || true
-                  echo "=== migrate ==="; cat /tmp/migrate.log || true
+                  echo "=== mariadb ==="; tail -50 /tmp/mariadb.log || true
                   echo "=== dpkg ==="; dpkg -l | grep snow-scanner || true
