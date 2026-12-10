@@ -20,7 +20,10 @@
 set -eu
 
 DEB="${1:?usage: check-deb.sh <path to .deb>}"
-REPO="$(cd "$(dirname "$0")/.." && pwd)"
+REPO="$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null)" || REPO=""
+if [ -z "$REPO" ]; then
+	REPO="$(cd "$(dirname "$0")/.." && pwd)"
+fi
 
 PASS=0
 FAIL=0
@@ -30,10 +33,25 @@ SECTION="startup"
 # a socket, a unit verifier waiting on a bus) would otherwise hold the job until
 # its own timeout and take the log with it. This turns that into a failure that
 # names the section it died in.
-WATCHDOG_SECONDS="${WATCHDOG_SECONDS:-420}"
+WATCHDOG_SECONDS="${WATCHDOG_SECONDS:-900}"
+SECTION_FILE="$(mktemp)"
+DONE_FILE="$(mktemp)"
+rm -f "$DONE_FILE"
+printf 'startup' > "$SECTION_FILE"
+
+# A finished run must not be killed by its own watchdog, which is what happened
+# the first time this ran: 28 of 28 checks passed and the step still exited 143
+# because the timer fired as the script was leaving.
 (
-	sleep "$WATCHDOG_SECONDS"
-	printf '\nwatchdog: still running after %ss, stuck in: %s\n' "$WATCHDOG_SECONDS" "$SECTION" >&2
+	waited=0
+	while [ "$waited" -lt "$WATCHDOG_SECONDS" ]; do
+		[ -f "$DONE_FILE" ] && exit 0
+		sleep 5
+		waited=$((waited + 5))
+	done
+	[ -f "$DONE_FILE" ] && exit 0
+	printf '\nwatchdog: still running after %ss, stuck in: %s\n' \
+		"$WATCHDOG_SECONDS" "$(cat "$SECTION_FILE")" >&2
 	kill -TERM 0
 ) &
 WATCHDOG=$!
@@ -57,10 +75,12 @@ check() {
 
 section() {
 	SECTION="$1"
+	printf '%s' "$1" > "$SECTION_FILE"
 	printf '\n== %s  (%s)\n' "$1" "$(date -u +%H:%M:%S)"
 }
 
 cleanup() {
+	touch "$DONE_FILE" 2>/dev/null || true
 	kill "$WATCHDOG" 2>/dev/null || true
 	if [ -n "${SERVER_PID:-}" ]; then
 		kill "$SERVER_PID" 2>/dev/null || true
@@ -102,6 +122,11 @@ section "Data files match the checkout"
 # Every data file git tracks has to be in the package. A wildcard asset list
 # used to pull in a gitignored 44 MB file locally, so a CI build produced a
 # different package from a developer's.
+tracked_count="$(cd "$REPO" && git ls-files data | wc -l)"
+if [ "$tracked_count" -eq 0 ]; then
+	bad "git ls-files data found nothing — the check is looking in the wrong place"
+fi
+
 missing=0
 for tracked in $(cd "$REPO" && git ls-files data); do
 	installed="/usr/share/snow-scanner/${tracked}"
@@ -110,7 +135,8 @@ for tracked in $(cd "$REPO" && git ls-files data); do
 		missing=$((missing + 1))
 	fi
 done
-[ "$missing" -eq 0 ] && ok "all $(cd "$REPO" && git ls-files data | wc -l) tracked data files are installed"
+[ "$missing" -eq 0 ] && [ "$tracked_count" -gt 0 ] &&
+	ok "all $tracked_count tracked data files are installed"
 
 section "Start the server"
 # Read the values the *package* ships, so this tests the shipped defaults
@@ -217,5 +243,6 @@ check "POST /scan accepts a range" sh -c \
 check "GET /scan/tasks lists it" sh -c \
 	"curl -fsS --max-time 10 'http://127.0.0.1:$port/scan/tasks' | grep -q '203.0.113.0/24'"
 
+touch "$DONE_FILE"
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
