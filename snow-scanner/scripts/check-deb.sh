@@ -19,6 +19,14 @@
 
 set -eu
 
+# Re-run under `timeout`, once. A step that hangs produces no log at all — the
+# runner only releases them when the step ends — so a bounded run that fails
+# beats an unbounded one that says nothing. Exit 124 means it was cut short, and
+# the phase lines say where it had got to.
+if [ "${CHECK_DEB_WRAPPED:-}" != "1" ]; then
+	CHECK_DEB_WRAPPED=1 exec timeout "${CHECK_DEB_TIMEOUT:-600}" "$0" "$@"
+fi
+
 DEB="${1:?usage: check-deb.sh <path to .deb>}"
 REPO="$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null)" || REPO=""
 if [ -z "$REPO" ]; then
