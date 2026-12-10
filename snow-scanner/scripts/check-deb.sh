@@ -52,7 +52,10 @@ printf 'startup' > "$SECTION_FILE"
 	[ -f "$DONE_FILE" ] && exit 0
 	printf '\nwatchdog: still running after %ss, stuck in: %s\n' \
 		"$WATCHDOG_SECONDS" "$(cat "$SECTION_FILE")" >&2
-	kill -TERM 0
+	# `$$` is the script's pid, not the process group: the group here includes
+	# the shell the CI runner is waiting on, and killing it reports 143 instead
+	# of whatever the checks concluded.
+	kill -TERM "$$"
 ) &
 WATCHDOG=$!
 
@@ -245,4 +248,11 @@ check "GET /scan/tasks lists it" sh -c \
 
 touch "$DONE_FILE"
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
-[ "$FAIL" -eq 0 ]
+
+if [ "$FAIL" -ne 0 ]; then
+	exit 1
+fi
+
+# Explicit, because falling off the end of a script whose trap kills a
+# background process is how the previous runs ended up reporting 143.
+exit 0
